@@ -13,7 +13,7 @@ router
 router
   .route("/:id")
   .get(asyncHandler(productController.getProductById))
-  .put(asyncHandler(productController.updateProduct))
+  .put(validateProduct.validateProductUpdate, asyncHandler(productController.updateProduct))
   .delete(asyncHandler(productController.deleteProduct));
 
 module.exports = router;
