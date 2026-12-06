@@ -2,12 +2,22 @@ const products = require("../data/products");
 const ApiError = require("../utils/apiError");
 const sendSuccess = require("../utils/apiResponse");
 
+const ALLOWED_SORT_FIELDS = new Set(["id", "name", "price", "category", "brand", "stock", "rating"]);
+
+const parsePositiveIntId = (rawId) => {
+  if (!/^\d+$/.test(String(rawId))) {
+    return null;
+  }
+  const id = Number(rawId);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+};
+
 const getNextProductId = () => {
   const highestId = products.reduce((maxId, product) => Math.max(maxId, product.id), 0);
   return highestId + 1;
 };
 
-const getProducts = async (req, res) => {
+const getProducts = async (req, res, next) => {
   const {
     page = 1,
     limit = 10,
@@ -17,33 +27,47 @@ const getProducts = async (req, res) => {
     order = "asc"
   } = req.query;
 
+  const pageNumber = Number(page);
+  const limitNumber = Number(limit);
+
+  if (!Number.isInteger(pageNumber) || pageNumber < 1) {
+    return next(new ApiError("Query parameter 'page' must be a positive integer", 400));
+  }
+  if (!Number.isInteger(limitNumber) || limitNumber < 1 || limitNumber > 100) {
+    return next(new ApiError("Query parameter 'limit' must be an integer between 1 and 100", 400));
+  }
+
+  if (sort !== undefined && !ALLOWED_SORT_FIELDS.has(String(sort))) {
+    return next(new ApiError(`Invalid sort field '${sort}'`, 400));
+  }
+
   let result = [...products];
 
   if (category) {
+    const categoryText = String(category).toLowerCase();
     result = result.filter(
-      (product) => product.category.toLowerCase() === category.toLowerCase()
+      (product) => product.category.toLowerCase() === categoryText
     );
   }
 
   if (search) {
-    const searchText = search.toLowerCase();
+    const searchText = String(search).toLowerCase();
     result = result.filter((product) =>
       product.name.toLowerCase().includes(searchText)
     );
   }
 
   if (sort) {
-    const sortOrder = order.toLowerCase() === "desc" ? -1 : 1;
+    const sortField = String(sort);
+    const sortOrder = String(order).toLowerCase() === "desc" ? -1 : 1;
 
     result.sort((firstProduct, secondProduct) => {
-      if (firstProduct[sort] < secondProduct[sort]) return -1 * sortOrder;
-      if (firstProduct[sort] > secondProduct[sort]) return 1 * sortOrder;
+      if (firstProduct[sortField] < secondProduct[sortField]) return -1 * sortOrder;
+      if (firstProduct[sortField] > secondProduct[sortField]) return 1 * sortOrder;
       return 0;
     });
   }
 
-  const pageNumber = Number(page);
-  const limitNumber = Number(limit);
   const startIndex = (pageNumber - 1) * limitNumber;
   const endIndex = pageNumber * limitNumber;
   const paginatedProducts = result.slice(startIndex, endIndex);
@@ -60,7 +84,11 @@ const getProducts = async (req, res) => {
 };
 
 const getProductById = async (req, res, next) => {
-  const productId = Number(req.params.id);
+  const productId = parsePositiveIntId(req.params.id);
+  if (productId === null) {
+    return next(new ApiError("Invalid product ID", 400));
+  }
+
   const product = products.find((item) => item.id === productId);
 
   if (!product) {
@@ -78,7 +106,7 @@ const createProduct = async (req, res) => {
     name: name.trim(),
     price: Number(price),
     category: category.trim(),
-    brand,
+    brand: brand.trim(),
     stock: Number(stock),
     rating: Number(rating)
   };
@@ -89,7 +117,11 @@ const createProduct = async (req, res) => {
 };
 
 const updateProduct = async (req, res, next) => {
-  const productId = Number(req.params.id);
+  const productId = parsePositiveIntId(req.params.id);
+  if (productId === null) {
+    return next(new ApiError("Invalid product ID", 400));
+  }
+
   const product = products.find((item) => item.id === productId);
 
   if (!product) {
@@ -98,10 +130,10 @@ const updateProduct = async (req, res, next) => {
 
   const { name, price, category, brand, stock, rating } = req.body;
 
-  if (name !== undefined) product.name = name;
+  if (name !== undefined) product.name = name.trim();
   if (price !== undefined) product.price = Number(price);
-  if (category !== undefined) product.category = category;
-  if (brand !== undefined) product.brand = brand;
+  if (category !== undefined) product.category = category.trim();
+  if (brand !== undefined) product.brand = brand.trim();
   if (stock !== undefined) product.stock = Number(stock);
   if (rating !== undefined) product.rating = Number(rating);
 
@@ -109,7 +141,11 @@ const updateProduct = async (req, res, next) => {
 };
 
 const deleteProduct = async (req, res, next) => {
-  const productId = Number(req.params.id);
+  const productId = parsePositiveIntId(req.params.id);
+  if (productId === null) {
+    return next(new ApiError("Invalid product ID", 400));
+  }
+
   const productIndex = products.findIndex((item) => item.id === productId);
 
   if (productIndex === -1) {
